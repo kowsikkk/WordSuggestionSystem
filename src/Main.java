@@ -1,63 +1,58 @@
-import java.io.File;
+import java.nio.file.Path;
+import java.util.Collections;
 import java.util.List;
 import java.util.Scanner;
 
 public class Main {
 
-    private static final String CSV_FILE = "src\\words.csv";
-    private static final String TRIE_FILE = "src\\trie.dat";
-
     public static void main(String[] args) {
 
         try {
+            Path csvPath = TrieManager.resolveCsvPath();
+            Path triePath = TrieManager.resolveTriePath(csvPath);
 
-            Trie trie;
+            TrieManager.LoadResult result = TrieManager.loadOrRebuild(csvPath, triePath);
+            Trie trie = result.getTrie();
 
-            File file = new File(TRIE_FILE);
+            System.out.printf("Loaded %d unique words (%d nodes) via %s in %.2f ms.%n",
+                    result.getWordCount(),
+                    result.getNodeCount(),
+                    result.getInitMethod(),
+                    result.getInitTimeMs());
 
-            if (file.exists()) {
+            try (Scanner sc = new Scanner(System.in)) {
 
-                trie = TrieSerializer.loadTrie(TRIE_FILE);
+                while (true) {
 
-            } else {
+                    System.out.println("\nEnter Prefix (or exit): ");
 
-                trie = new Trie();
+                    if (!sc.hasNextLine()) {
+                        break;
+                    }
 
-                CSVLoader.loadWords(CSV_FILE, trie);
+                    String prefix = sc.nextLine();
 
-                TrieSerializer.saveTrie(trie, TRIE_FILE);
-            }
+                    if (prefix.equalsIgnoreCase("exit")) {
+                        break;
+                    }
 
-            Scanner sc = new Scanner(System.in);
+                    List<String> suggestions = trie.getSuggestions(prefix);
 
-            while (true) {
+                    if (suggestions.isEmpty()) {
 
-                System.out.println("\nEnter Prefix (or exit): ");
+                        System.out.println("No suggestions found.");
 
-                String prefix = sc.nextLine();
+                    } else {
 
-                if (prefix.equalsIgnoreCase("exit")) {
-                    break;
-                }
+                        Collections.sort(suggestions);
+                        System.out.println("Suggestions (" + suggestions.size() + "):");
 
-                List<String> suggestions =
-                        trie.getSuggestions(prefix);
-
-                if (suggestions.isEmpty()) {
-
-                    System.out.println("No suggestions found.");
-
-                } else {
-
-                    System.out.println("Suggestions:");
-
-                    for (String word : suggestions) {
-                        System.out.println(word);
+                        for (String word : suggestions) {
+                            System.out.println(word);
+                        }
                     }
                 }
             }
-
-            sc.close();
 
         } catch (Exception e) {
             e.printStackTrace();

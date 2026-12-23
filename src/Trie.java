@@ -44,20 +44,56 @@ public class Trie implements Serializable {
         return suggestions;
     }
 
-    private void collectWords(
-            TrieNode node,
-            String word,
-            List<String> suggestions) {
+    private void collectWords(TrieNode node, String word, List<String> suggestions) {
 
         if (node.isEndOfWord) {
             suggestions.add(word);
         }
 
         for (char ch : node.children.keySet()) {
-            collectWords(
-                    node.children.get(ch),
-                    word + ch,
-                    suggestions);
+            collectWords(node.children.get(ch), word + ch, suggestions);
         }
+    }
+
+    public TrieNode findNode(String prefix) {
+        if (prefix == null) {
+            return null;
+        }
+        TrieNode current = root;
+        for (char ch : prefix.toLowerCase().toCharArray()) {
+            current = current.children.get(ch);
+            if (current == null) {
+                return null;
+            }
+        }
+        return current;
+    }
+
+    public TrieNode getRoot() {
+        return root;
+    }
+
+    public int countWords() {
+        return countWords(root);
+    }
+
+    private int countWords(TrieNode node) {
+        int count = node.isEndOfWord ? 1 : 0;
+        for (TrieNode child : node.children.values()) {
+            count += countWords(child);
+        }
+        return count;
+    }
+
+    public int countNodes() {
+        return countNodes(root);
+    }
+
+    private int countNodes(TrieNode node) {
+        int count = 1;
+        for (TrieNode child : node.children.values()) {
+            count += countNodes(child);
+        }
+        return count;
     }
 }

@@ -3,6 +3,11 @@ out/
 !**/src/main/**/out/
 !**/src/test/**/out/
 
+### Java Compiled Classes & Temp ###
+*.class
+classes/
+*.log
+
 ### Eclipse ###
 .apt_generated
 .classpath
@@ -25,5 +30,34 @@ bin/
 ### VS Code ###
 .vscode/
 
-### Mac OS ###
+### React / Node ###
+reactapp/node_modules/
+reactapp/build/
+reactapp/coverage/
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+### Local Environment Files ###
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+reactapp/.env
+reactapp/.env.local
+reactapp/.env.development.local
+reactapp/.env.test.local
+reactapp/.env.production.local
+
+### OS / Temporary Files ###
 .DS_Store
+Thumbs.db
+*.tmp
+*.bak
+
+### Keep intended dataset and serialized Trie assets tracked ###
+!src/words.csv
+!src/trie.dat
+!src/trie.dat.sha256

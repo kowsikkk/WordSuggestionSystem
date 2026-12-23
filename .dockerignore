@@ -1,0 +1,8 @@
+.git
+.idea
+out
+reactapp/node_modules
+reactapp/build
+*.class
+.env
+reactapp/.env
