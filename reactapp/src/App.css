@@ -1,5 +1,9 @@
 .app-shell {
   min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   display: flex;
   flex-direction: column;
   background-color: var(--bg-main);
@@ -21,8 +25,10 @@
   margin: 0;
   font-size: 1.25rem;
   font-weight: 600;
+  line-height: 1.25;
   letter-spacing: -0.015em;
   color: var(--text-primary);
+  overflow-wrap: break-word;
 }
 
 /* Main layout */
@@ -73,6 +79,7 @@
 }
 
 .stat-card {
+  min-width: 0;
   background-color: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -87,15 +94,18 @@
   font-size: 0.78rem;
   font-weight: 500;
   color: var(--text-secondary);
+  overflow-wrap: break-word;
 }
 
 .stat-value {
   margin: 0;
   font-size: 1.5rem;
   font-weight: 600;
+  line-height: 1.2;
   letter-spacing: -0.02em;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
+  overflow-wrap: break-word;
 }
 
 .stat-value.stat-accent {
@@ -105,7 +115,9 @@
 .stat-note {
   margin: 2px 0 0;
   font-size: 0.76rem;
+  line-height: 1.35;
   color: var(--text-muted);
+  overflow-wrap: break-word;
 }
 
 /* Workspace grid */
@@ -129,9 +141,10 @@
 
 .card-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 6px 12px;
 }
 
 .card-title {
@@ -276,13 +289,20 @@
   margin: 0;
   padding: 6px;
   overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   flex: 1;
 }
 
 .suggestion-item {
+  min-height: 40px;
   padding: 9px 12px;
   border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
   cursor: pointer;
+  touch-action: manipulation;
   transition: background-color 0.12s ease;
 }
 
@@ -294,6 +314,8 @@
 .suggestion-word {
   font-size: 0.94rem;
   color: var(--text-primary);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .prefix-highlight {
@@ -491,6 +513,8 @@
   justify-content: center;
   padding: 12px;
   overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
 }
 
 .tree-scroll-area.is-scrollable {
@@ -514,6 +538,7 @@
 
 .trie-node-group {
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .trie-node-circle {
@@ -627,9 +652,17 @@
 }
 
 .trie-inspector {
+  min-width: 0;
   font-family: var(--font-mono);
   font-size: 0.75rem;
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.trie-scroll-hint {
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 0.72rem;
 }
 
 @keyframes spin {
@@ -641,32 +674,98 @@
 /* Responsive */
 @media (max-width: 980px) {
   .workspace-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .suggestions-container {
+    min-height: 220px;
     max-height: 320px;
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 900px) {
   .stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
+@media (max-width: 768px) {
+  /* 16px prevents unwanted iOS Safari auto-zoom on focus */
+  .search-input {
+    font-size: 16px;
+    min-height: 46px;
+    padding-right: 76px;
+  }
+
+  .depth-select {
+    font-size: 16px;
+    min-height: 38px;
+    padding: 6px 10px;
+  }
+
+  .clear-btn {
+    width: 36px;
+    height: 36px;
+    right: 6px;
+    font-size: 1.3rem;
+  }
+
+  .input-spinner {
+    right: 46px;
+  }
+
+  .chip-btn {
+    min-height: 36px;
+    padding: 6px 12px;
+    font-size: 0.84rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .path-node-btn {
+    min-height: 32px;
+    min-width: 32px;
+    padding: 4px 9px;
+    font-size: 0.82rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .suggestion-item {
+    min-height: 44px;
+    padding: 10px 12px;
+  }
+
+  .retry-btn {
+    min-height: 40px;
+    padding: 8px 16px;
+  }
+
+  .suggestions-container {
+    min-height: 190px;
+    max-height: min(320px, 48dvh);
+  }
+}
+
 @media (max-width: 520px) {
   .header-inner {
-    padding: 16px;
+    padding: 14px 16px;
+  }
+
+  .brand-title {
+    font-size: 1.125rem;
   }
 
   .main-container {
-    padding: 16px;
-    gap: 16px;
+    padding: 16px 14px 24px;
+    gap: 14px;
   }
 
   .card {
     padding: 16px;
+    gap: 12px;
   }
 
   .stats-grid {
@@ -674,15 +773,44 @@
   }
 
   .stat-card {
-    padding: 14px;
+    padding: 13px 14px;
   }
 
   .stat-value {
-    font-size: 1.3rem;
+    font-size: 1.28rem;
+  }
+
+  .stat-note {
+    font-size: 0.72rem;
+  }
+
+  .quick-chips {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .chip-btn {
+    width: 100%;
+    padding: 6px 8px;
+  }
+
+  .tree-canvas-shell {
+    min-height: 248px;
+  }
+
+  .trie-footer-bar {
+    gap: 8px;
   }
 
   .connection-banner {
     flex-direction: column;
     align-items: flex-start;
+  }
+}
+
+@media (max-width: 520px) and (hover: none) and (pointer: coarse) {
+  .keyboard-hints {
+    display: none;
   }
 }

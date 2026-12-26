@@ -43,6 +43,7 @@
   font-size: 0.88rem;
   font-weight: 600;
   color: var(--text-primary);
+  overflow-wrap: break-word;
 }
 
 .backend-status-unavailable .backend-status-title {
@@ -54,6 +55,7 @@
   font-size: 0.82rem;
   color: var(--text-secondary);
   line-height: 1.4;
+  overflow-wrap: break-word;
 }
 
 .backend-status-retry-btn {
@@ -67,6 +69,7 @@
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
+  touch-action: manipulation;
   transition: border-color 0.15s ease, color 0.15s ease;
 }
 
@@ -83,7 +86,7 @@
 
   .backend-status-retry-btn {
     width: 100%;
-    min-height: 38px;
+    min-height: 44px;
   }
 }
 

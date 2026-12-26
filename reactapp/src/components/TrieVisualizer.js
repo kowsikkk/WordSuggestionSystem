@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 const LEVEL_HEIGHT = 72;
 const NODE_SPACING_X = 52;
@@ -102,6 +102,9 @@ export default function TrieVisualizer({
   onSelectPrefix,
 }) {
   const [hoveredNode, setHoveredNode] = useState(null);
+  const [canScrollTree, setCanScrollTree] = useState(false);
+  const scrollAreaRef = useRef(null);
+  const userScrolledRef = useRef(false);
 
   const layout = useMemo(() => {
     if (!trieData || !trieData.subtree) return null;
@@ -111,8 +114,70 @@ export default function TrieVisualizer({
   const traversedPath = (trieData && trieData.traversedPath) || [];
   const prefixExists = trieData ? trieData.prefixExists : true;
 
-  // Allow fitting neatly inside container for moderate trees; scroll only when genuinely wide
-  const shouldScrollWide = layout && layout.width > 760;
+  // Keep moderate trees fitted inside wide containers; scroll horizontally on narrow/wide trees so nodes stay readable
+  const shouldScrollWide = Boolean(layout && layout.width > 560);
+
+  // Center the horizontal scroll position on the subtree root node when a tree renders or container resizes (before manual scroll)
+  useEffect(() => {
+    const el = scrollAreaRef.current;
+    if (!el || !layout) {
+      setCanScrollTree(false);
+      return undefined;
+    }
+
+    userScrolledRef.current = false;
+    let isProgrammaticScroll = false;
+
+    const updateScrollState = () => {
+      const scrollable = el.scrollWidth > el.clientWidth + 2;
+      setCanScrollTree(scrollable);
+    };
+
+    const centerOnRoot = () => {
+      isProgrammaticScroll = true;
+      if (el.scrollWidth > el.clientWidth + 2) {
+        const rootNode = layout.nodes.find((n) => n.depth === 0);
+        if (rootNode) {
+          const target = Math.max(0, rootNode.x - el.clientWidth / 2);
+          el.scrollLeft = Math.min(target, el.scrollWidth - el.clientWidth);
+        }
+      } else {
+        el.scrollLeft = 0;
+      }
+      updateScrollState();
+      isProgrammaticScroll = false;
+    };
+
+    const onScroll = () => {
+      if (!isProgrammaticScroll) {
+        userScrolledRef.current = true;
+      }
+    };
+
+    const onResize = () => {
+      if (!userScrolledRef.current) {
+        centerOnRoot();
+      } else {
+        updateScrollState();
+      }
+    };
+
+    centerOnRoot();
+    el.addEventListener('scroll', onScroll, { passive: true });
+
+    let observer = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(onResize);
+      observer.observe(el);
+    }
+    window.addEventListener('resize', onResize);
+
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      if (observer) observer.disconnect();
+      window.removeEventListener('resize', onResize);
+    };
+  }, [layout]);
 
   return (
     <section className="card trie-panel" aria-label="Trie Visualization">
@@ -196,7 +261,10 @@ export default function TrieVisualizer({
             </p>
           </div>
         ) : layout && layout.nodes.length > 0 ? (
-          <div className={`tree-scroll-area ${shouldScrollWide ? 'is-scrollable' : ''}`}>
+          <div
+            ref={scrollAreaRef}
+            className={`tree-scroll-area ${shouldScrollWide || canScrollTree ? 'is-scrollable' : ''}`}
+          >
             <svg
               className="trie-svg"
               style={
@@ -308,6 +376,9 @@ export default function TrieVisualizer({
           ) : trieData ? (
             <span>
               {trieData.nodesReturned} nodes{trieData.truncated ? ' (trimmed)' : ''}
+              {canScrollTree && (
+                <span className="trie-scroll-hint"> · Scroll tree ↔</span>
+              )}
             </span>
           ) : null}
         </div>
