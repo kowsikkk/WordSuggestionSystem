@@ -35,6 +35,8 @@ public class ApiServer {
     private static final int MAX_TREE_MAX_NODES = 80;
     private static final int MAX_CHILDREN_PER_NODE = 10;
 
+    private static final String SERVICE_NAME = "WordSuggestionSystem";
+    private static final String DEPLOYED_FRONTEND_ORIGIN = "https://word-suggestion-system.vercel.app";
     private static final String DATASET_SOURCE = "Electronic Frontier Foundation (EFF) Large Wordlist + Original 13 Project Words";
     private static final String DATASET_LICENSE = "Creative Commons Attribution 4.0 International (CC BY 4.0)";
 
@@ -87,6 +89,8 @@ public class ApiServer {
         int threads = Math.max(8, Runtime.getRuntime().availableProcessors() * 2);
         server.setExecutor(Executors.newFixedThreadPool(threads));
 
+        server.createContext("/health", this::handleLiveness);
+        server.createContext("/health/ready", this::handleReadiness);
         server.createContext("/api/health", this::handleHealth);
         server.createContext("/api/stats", this::handleStats);
         server.createContext("/api/suggestions", this::handleSuggestions);
@@ -96,16 +100,45 @@ public class ApiServer {
         return server;
     }
 
-    private void handleHealth(HttpExchange exchange) throws IOException {
+    private boolean isTrieReady() {
+        if (loadResult == null) {
+            return false;
+        }
+        Trie trie = loadResult.getTrie();
+        if (trie == null) {
+            return false;
+        }
+        TrieNode root = trie.getRoot();
+        if (root == null || root.children == null) {
+            return false;
+        }
+        return loadResult.getWordCount() > 0
+                && loadResult.getNodeCount() > 0
+                && (!root.children.isEmpty() || root.isEndOfWord);
+    }
+
+    private boolean ensureTrieReady(HttpExchange exchange) throws IOException {
+        if (isTrieReady()) {
+            return true;
+        }
+        sendError(exchange, 503, "TRIE_NOT_READY",
+                "The Trie word dataset is not ready yet. Please try again shortly.");
+        return false;
+    }
+
+    private void handleLiveness(HttpExchange exchange) throws IOException {
         if (handleCorsAndMethod(exchange)) {
+            return;
+        }
+        if (!"/health".equals(exchange.getRequestURI().getPath())) {
+            sendError(exchange, 404, "NOT_FOUND",
+                    "Endpoint not found. Available endpoints: /health, /health/ready, /api/health, /api/stats, /api/suggestions, /api/trie");
             return;
         }
         try {
             Map<String, Object> body = new LinkedHashMap<>();
-            body.put("status", "ok");
-            body.put("service", "Word Suggestion System API");
-            body.put("wordCount", loadResult.getWordCount());
-            body.put("initMethod", loadResult.getInitMethod());
+            body.put("status", "UP");
+            body.put("service", SERVICE_NAME);
             body.put("uptimeMs", System.currentTimeMillis() - serverStartTimeMs);
             body.put("timestamp", Instant.now().toString());
             sendJson(exchange, 200, body);
@@ -114,8 +147,71 @@ public class ApiServer {
         }
     }
 
+    private void handleReadiness(HttpExchange exchange) throws IOException {
+        if (handleCorsAndMethod(exchange)) {
+            return;
+        }
+        if (!"/health/ready".equals(exchange.getRequestURI().getPath())) {
+            sendError(exchange, 404, "NOT_FOUND",
+                    "Endpoint not found. Available endpoints: /health, /health/ready, /api/health, /api/stats, /api/suggestions, /api/trie");
+            return;
+        }
+        try {
+            if (!isTrieReady()) {
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("status", "DOWN");
+                body.put("service", SERVICE_NAME);
+                body.put("trie", "NOT_READY");
+                body.put("message", "Trie dataset is not initialized yet.");
+                body.put("timestamp", Instant.now().toString());
+                sendJson(exchange, 503, body);
+                return;
+            }
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("status", "UP");
+            body.put("service", SERVICE_NAME);
+            body.put("trie", "READY");
+            body.put("wordCount", loadResult.getWordCount());
+            body.put("nodeCount", loadResult.getNodeCount());
+            body.put("initMethod", loadResult.getInitMethod());
+            body.put("timestamp", Instant.now().toString());
+            sendJson(exchange, 200, body);
+        } catch (Exception e) {
+            sendError(exchange, 500, "INTERNAL_ERROR", "An unexpected error occurred.");
+        }
+    }
+
+    private void handleHealth(HttpExchange exchange) throws IOException {
+        if (handleCorsAndMethod(exchange)) {
+            return;
+        }
+        if (!"/api/health".equals(exchange.getRequestURI().getPath())) {
+            sendError(exchange, 404, "NOT_FOUND",
+                    "Endpoint not found. Available endpoints: /health, /health/ready, /api/health, /api/stats, /api/suggestions, /api/trie");
+            return;
+        }
+        try {
+            boolean ready = isTrieReady();
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("status", ready ? "ok" : "starting");
+            body.put("service", "Word Suggestion System API");
+            body.put("ready", ready);
+            body.put("trie", ready ? "READY" : "NOT_READY");
+            body.put("wordCount", ready ? loadResult.getWordCount() : 0);
+            body.put("initMethod", loadResult != null ? loadResult.getInitMethod() : "Unavailable");
+            body.put("uptimeMs", System.currentTimeMillis() - serverStartTimeMs);
+            body.put("timestamp", Instant.now().toString());
+            sendJson(exchange, ready ? 200 : 503, body);
+        } catch (Exception e) {
+            sendError(exchange, 500, "INTERNAL_ERROR", "An unexpected error occurred.");
+        }
+    }
+
     private void handleStats(HttpExchange exchange) throws IOException {
         if (handleCorsAndMethod(exchange)) {
+            return;
+        }
+        if (!ensureTrieReady(exchange)) {
             return;
         }
         try {
@@ -143,6 +239,9 @@ public class ApiServer {
 
     private void handleSuggestions(HttpExchange exchange) throws IOException {
         if (handleCorsAndMethod(exchange)) {
+            return;
+        }
+        if (!ensureTrieReady(exchange)) {
             return;
         }
         try {
@@ -189,6 +288,9 @@ public class ApiServer {
 
     private void handleTrie(HttpExchange exchange) throws IOException {
         if (handleCorsAndMethod(exchange)) {
+            return;
+        }
+        if (!ensureTrieReady(exchange)) {
             return;
         }
         try {
@@ -349,7 +451,7 @@ public class ApiServer {
             return;
         }
         sendError(exchange, 404, "NOT_FOUND",
-                "Endpoint not found. Available endpoints: /api/health, /api/stats, /api/suggestions, /api/trie");
+                "Endpoint not found. Available endpoints: /health, /health/ready, /api/health, /api/stats, /api/suggestions, /api/trie");
     }
 
     private boolean handleCorsAndMethod(HttpExchange exchange) throws IOException {
@@ -461,10 +563,11 @@ public class ApiServer {
         return defaultPort;
     }
 
-    private static Set<String> resolveAllowedOrigins(String rawOrigins) {
+    static Set<String> resolveAllowedOrigins(String rawOrigins) {
         Set<String> origins = new HashSet<>();
         origins.add("http://localhost:3000");
         origins.add("http://127.0.0.1:3000");
+        origins.add(DEPLOYED_FRONTEND_ORIGIN);
 
         if (rawOrigins != null && !rawOrigins.isBlank()) {
             String[] parts = rawOrigins.split(",");

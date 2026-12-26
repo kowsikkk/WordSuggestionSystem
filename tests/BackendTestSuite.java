@@ -87,7 +87,7 @@ public class BackendTestSuite {
             check("Production dataset has >= 5000 words (7781)", prod.getWordCount() == 7781, "got " + prod.getWordCount());
             check("Production cache deserializes cleanly", TrieManager.METHOD_DESERIALIZATION.equals(prod.getInitMethod()), "got " + prod.getInitMethod());
 
-            ApiServer api = new ApiServer(prod, Set.of("http://localhost:3000", "https://demo.vercel.app"));
+            ApiServer api = new ApiServer(prod, Set.of("http://localhost:3000", "https://demo.vercel.app", "https://word-suggestion-system.vercel.app"));
             int testPort = 18089;
             HttpServer server = api.createServer(testPort);
             server.start();
@@ -95,6 +95,55 @@ public class BackendTestSuite {
             try {
                 HttpClient client = HttpClient.newHttpClient();
                 String base = "http://127.0.0.1:" + testPort;
+
+                Set<String> defaultOrigins = ApiServer.resolveAllowedOrigins("*");
+                check("Default CORS includes deployed Vercel origin",
+                        defaultOrigins.contains("https://word-suggestion-system.vercel.app") && !defaultOrigins.contains("*"),
+                        "origins=" + defaultOrigins);
+
+                HttpResponse<String> liveness = client.send(
+                        HttpRequest.newBuilder(URI.create(base + "/health"))
+                                .header("Origin", "https://word-suggestion-system.vercel.app")
+                                .GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                check("GET /health -> 200 UP",
+                        liveness.statusCode() == 200
+                                && liveness.body().contains("\"status\":\"UP\"")
+                                && liveness.body().contains("\"service\":\"WordSuggestionSystem\""),
+                        "status=" + liveness.statusCode() + ", body=" + liveness.body());
+                check("CORS allows deployed Vercel origin on /health",
+                        "https://word-suggestion-system.vercel.app".equals(
+                                liveness.headers().firstValue("Access-Control-Allow-Origin").orElse("")),
+                        "header=" + liveness.headers().firstValue("Access-Control-Allow-Origin"));
+
+                HttpResponse<String> livenessBadPath = client.send(
+                        HttpRequest.newBuilder(URI.create(base + "/health/unknown")).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                check("GET /health/unknown -> 404", livenessBadPath.statusCode() == 404, "status=" + livenessBadPath.statusCode());
+
+                HttpResponse<String> readiness = client.send(
+                        HttpRequest.newBuilder(URI.create(base + "/health/ready"))
+                                .header("Origin", "https://word-suggestion-system.vercel.app")
+                                .GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                check("GET /health/ready -> 200 READY",
+                        readiness.statusCode() == 200
+                                && readiness.body().contains("\"status\":\"UP\"")
+                                && readiness.body().contains("\"trie\":\"READY\"")
+                                && readiness.body().contains("\"wordCount\":7781"),
+                        "status=" + readiness.statusCode() + ", body=" + readiness.body());
+
+                HttpResponse<String> readyPreflight = client.send(
+                        HttpRequest.newBuilder(URI.create(base + "/health/ready"))
+                                .method("OPTIONS", HttpRequest.BodyPublishers.noBody())
+                                .header("Origin", "https://word-suggestion-system.vercel.app")
+                                .build(),
+                        HttpResponse.BodyHandlers.ofString());
+                check("OPTIONS /health/ready deployed Vercel origin -> 204",
+                        readyPreflight.statusCode() == 204
+                                && "https://word-suggestion-system.vercel.app".equals(
+                                        readyPreflight.headers().firstValue("Access-Control-Allow-Origin").orElse("")),
+                        "status=" + readyPreflight.statusCode());
 
                 HttpResponse<String> health = client.send(
                         HttpRequest.newBuilder(URI.create(base + "/api/health"))
@@ -222,7 +271,79 @@ public class BackendTestSuite {
                 pool.shutdown();
                 check("24 concurrent requests succeeded", okCount.get() == concurrent, "ok=" + okCount.get());
             } finally {
-                server.stop(0);
+                stopServer(server);
+            }
+
+            // 8. Unready server tests (verifies Trie must be initialized before search/stats/ready)
+            ApiServer unreadyApi = new ApiServer(null, Set.of("https://word-suggestion-system.vercel.app"));
+            int unreadyPort = 18090;
+            HttpServer unreadyServer = unreadyApi.createServer(unreadyPort);
+            unreadyServer.start();
+            try {
+                HttpClient client = HttpClient.newHttpClient();
+                String base = "http://127.0.0.1:" + unreadyPort;
+
+                HttpResponse<String> live = client.send(
+                        HttpRequest.newBuilder(URI.create(base + "/health")).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                check("Unready server /health -> 200 UP", live.statusCode() == 200 && live.body().contains("\"status\":\"UP\""),
+                        "status=" + live.statusCode() + ", body=" + live.body());
+
+                HttpResponse<String> notReady = client.send(
+                        HttpRequest.newBuilder(URI.create(base + "/health/ready")).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                check("Unready server /health/ready -> 503 NOT_READY",
+                        notReady.statusCode() == 503 && notReady.body().contains("\"trie\":\"NOT_READY\""),
+                        "status=" + notReady.statusCode() + ", body=" + notReady.body());
+
+                HttpResponse<String> apiHealthNotReady = client.send(
+                        HttpRequest.newBuilder(URI.create(base + "/api/health")).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                check("Unready server /api/health -> 503",
+                        apiHealthNotReady.statusCode() == 503 && apiHealthNotReady.body().contains("\"ready\":false"),
+                        "status=" + apiHealthNotReady.statusCode());
+
+                HttpResponse<String> sugNotReady = client.send(
+                        HttpRequest.newBuilder(URI.create(base + "/api/suggestions?prefix=app")).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                check("Unready server /api/suggestions -> 503 TRIE_NOT_READY",
+                        sugNotReady.statusCode() == 503 && sugNotReady.body().contains("TRIE_NOT_READY"),
+                        "status=" + sugNotReady.statusCode());
+
+                HttpResponse<String> statsNotReady = client.send(
+                        HttpRequest.newBuilder(URI.create(base + "/api/stats")).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                check("Unready server /api/stats -> 503 TRIE_NOT_READY",
+                        statsNotReady.statusCode() == 503 && statsNotReady.body().contains("TRIE_NOT_READY"),
+                        "status=" + statsNotReady.statusCode());
+
+                HttpResponse<String> trieNotReady = client.send(
+                        HttpRequest.newBuilder(URI.create(base + "/api/trie?prefix=app")).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                check("Unready server /api/trie -> 503 TRIE_NOT_READY",
+                        trieNotReady.statusCode() == 503 && trieNotReady.body().contains("TRIE_NOT_READY"),
+                        "status=" + trieNotReady.statusCode());
+            } finally {
+                stopServer(unreadyServer);
+            }
+
+            // 9. Empty Trie readiness check
+            TrieManager.LoadResult emptyResult = new TrieManager.LoadResult(
+                    new Trie(), TrieManager.METHOD_CSV_BUILD, 1.0, 0, 1, "empty", realCsv, realDat, realDat);
+            ApiServer emptyApi = new ApiServer(emptyResult, Set.of("https://word-suggestion-system.vercel.app"));
+            int emptyPort = 18091;
+            HttpServer emptyServer = emptyApi.createServer(emptyPort);
+            emptyServer.start();
+            try {
+                HttpClient client = HttpClient.newHttpClient();
+                HttpResponse<String> emptyReady = client.send(
+                        HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + emptyPort + "/health/ready")).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                check("Empty Trie /health/ready -> 503 NOT_READY",
+                        emptyReady.statusCode() == 503 && emptyReady.body().contains("NOT_READY"),
+                        "status=" + emptyReady.statusCode());
+            } finally {
+                stopServer(emptyServer);
             }
         } finally {
             // Cleanup tempDir
@@ -238,6 +359,13 @@ public class BackendTestSuite {
         System.out.println("====================================");
         if (failed > 0) {
             System.exit(1);
+        }
+    }
+
+    private static void stopServer(HttpServer server) {
+        server.stop(0);
+        if (server.getExecutor() instanceof ExecutorService) {
+            ((ExecutorService) server.getExecutor()).shutdownNow();
         }
     }
 }

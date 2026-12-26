@@ -33,6 +33,8 @@ export default function SearchPanel({
   error,
   validationError,
   hasQuery,
+  disabled = false,
+  disabledMessage = 'Waiting for the server and Trie dataset to be ready…',
   onRetry,
 }) {
   const inputRef = useRef(null);
@@ -76,7 +78,7 @@ export default function SearchPanel({
       : undefined;
 
   const resultSummary =
-    hasQuery && !loading && !error && !validationError
+    !disabled && hasQuery && !loading && !error && !validationError
       ? truncated
         ? `Showing ${returnedCount} of ${totalMatches.toLocaleString('en-US')} results`
         : `${totalMatches.toLocaleString('en-US')} ${totalMatches === 1 ? 'result' : 'results'}`
@@ -114,11 +116,12 @@ export default function SearchPanel({
           aria-activedescendant={activeDescendant}
           aria-label="Search prefix"
           maxLength={64}
+          disabled={disabled}
         />
 
-        {loading && <span className="input-spinner" aria-label="Searching" />}
+        {loading && !disabled && <span className="input-spinner" aria-label="Searching" />}
 
-        {inputValue && (
+        {inputValue && !disabled && (
           <button
             type="button"
             className="clear-btn"
@@ -145,8 +148,9 @@ export default function SearchPanel({
           <button
             key={sample}
             type="button"
-            className={`chip-btn ${normalizedPrefix === sample ? 'chip-active' : ''}`}
+            className={`chip-btn ${!disabled && normalizedPrefix === sample ? 'chip-active' : ''}`}
             onClick={() => onInputChange(sample)}
+            disabled={disabled}
           >
             {sample}
           </button>
@@ -154,7 +158,11 @@ export default function SearchPanel({
       </div>
 
       <div className="suggestions-container">
-        {error ? (
+        {disabled ? (
+          <div className="state-box" aria-live="polite">
+            <p className="state-text">{disabledMessage}</p>
+          </div>
+        ) : error ? (
           <div className="state-box" role="alert">
             <p className="state-title state-error-text">Unable to load suggestions</p>
             <p className="state-text">{error}</p>

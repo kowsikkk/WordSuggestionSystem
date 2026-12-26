@@ -96,6 +96,8 @@ export default function TrieVisualizer({
   loading,
   error,
   depth,
+  disabled = false,
+  disabledMessage = 'Trie visualization will load once the server and word dataset are ready.',
   onDepthChange,
   onSelectPrefix,
 }) {
@@ -126,6 +128,7 @@ export default function TrieVisualizer({
             className="depth-select"
             value={depth}
             onChange={(e) => onDepthChange(Number(e.target.value))}
+            disabled={disabled}
           >
             {[1, 2, 3, 4, 5].map((d) => (
               <option key={d} value={d}>
@@ -174,9 +177,13 @@ export default function TrieVisualizer({
       </div>
 
       <div className="tree-canvas-shell">
-        {error ? (
+        {disabled ? (
+          <div className="tree-empty" aria-live="polite">
+            <p className="state-text">{disabledMessage}</p>
+          </div>
+        ) : error ? (
           <div className="tree-empty">
-            <p className="state-text">Visualization unavailable while backend is offline.</p>
+            <p className="state-text">{error}</p>
           </div>
         ) : loading && !trieData ? (
           <div className="tree-empty">

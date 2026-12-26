@@ -1,0 +1,94 @@
+.backend-status-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+}
+
+.backend-status-warming {
+  border-color: var(--accent-border);
+  background-color: var(--accent-soft);
+}
+
+.backend-status-unavailable {
+  border-color: var(--status-err-border);
+  background-color: var(--status-err-soft);
+}
+
+.backend-status-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: backend-status-spin 0.8s linear infinite;
+  flex-shrink: 0;
+}
+
+.backend-status-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.backend-status-title {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.backend-status-unavailable .backend-status-title {
+  color: var(--status-err);
+}
+
+.backend-status-subtext {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.backend-status-retry-btn {
+  padding: 7px 14px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--text-primary);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.backend-status-retry-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+@media (max-width: 520px) {
+  .backend-status-banner {
+    flex-wrap: wrap;
+    padding: 12px;
+  }
+
+  .backend-status-retry-btn {
+    width: 100%;
+    min-height: 38px;
+  }
+}
+
+@keyframes backend-status-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

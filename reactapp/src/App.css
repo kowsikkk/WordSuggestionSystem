@@ -179,6 +179,11 @@
   border-color: var(--status-err);
 }
 
+.search-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .input-spinner {
   position: absolute;
   right: 38px;
@@ -246,6 +251,11 @@
   color: var(--accent);
   border-color: var(--accent);
   background-color: var(--accent-soft);
+}
+
+.chip-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 /* Suggestions list */
@@ -384,6 +394,11 @@
 
 .depth-select:hover {
   border-color: var(--text-muted);
+}
+
+.depth-select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 /* Traversed path strip */

@@ -1,16 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Header from './components/Header';
+import BackendStatusBanner from './components/BackendStatusBanner';
 import StatsGrid from './components/StatsGrid';
 import SearchPanel from './components/SearchPanel';
 import TrieVisualizer from './components/TrieVisualizer';
+import { useBackendReadiness } from './context/BackendReadinessContext';
 import useDebounce from './hooks/useDebounce';
+import { fetchStats, fetchSuggestions, fetchTrie } from './services/api';
+import { isReadinessFresh } from './utils/backendReadiness';
 import {
-  API_BASE_URL,
-  fetchHealth,
-  fetchStats,
-  fetchSuggestions,
-  fetchTrie,
-} from './services/api';
+  getApiErrorMessage,
+  isBackendStartupError,
+  isRequestCanceled,
+} from './utils/errorMessages';
 import './App.css';
 
 const SUGGESTION_LIMIT = 50;
@@ -18,10 +20,15 @@ const DEBOUNCE_MS = 200;
 const VALID_PREFIX_REGEX = /^[a-zA-Z]*$/;
 
 export default function App() {
-  const [backendStatus, setBackendStatus] = useState('connecting');
+  const {
+    isReady,
+    isUnavailable,
+    ensureReady,
+    markBackendUnavailable,
+  } = useBackendReadiness();
+
   const [stats, setStats] = useState(null);
-  const [statsLoading, setStatsLoading] = useState(true);
-  const [connectionError, setConnectionError] = useState('');
+  const [statsLoading, setStatsLoading] = useState(false);
 
   const [inputValue, setInputValue] = useState('');
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -49,28 +56,32 @@ export default function App() {
   const hasQuery = trimmedInput.length > 0;
   const effectiveDebouncedPrefix = validationError ? '' : debouncedPrefix;
 
-  // Initial health & stats fetch
+  // Fetch stats only after backend + Trie readiness check succeeds.
   useEffect(() => {
-    const controller = new AbortController();
-    setBackendStatus('connecting');
-    setStatsLoading(true);
-    setConnectionError('');
+    if (!isReady) {
+      setStats(null);
+      setStatsLoading(false);
+      return undefined;
+    }
 
-    Promise.all([
-      fetchHealth({ signal: controller.signal }),
-      fetchStats({ signal: controller.signal }),
-    ])
-      .then(([, statsPayload]) => {
+    if (!isReadinessFresh()) {
+      ensureReady();
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    setStatsLoading(true);
+
+    fetchStats({ signal: controller.signal })
+      .then((statsPayload) => {
         setStats(statsPayload);
-        setBackendStatus('online');
       })
       .catch((err) => {
-        if (err.name === 'AbortError') return;
-        setBackendStatus('offline');
-        setConnectionError(
-          err.message ||
-            `Could not connect to the Java backend at ${API_BASE_URL}.`
-        );
+        if (isRequestCanceled(err)) return;
+        setStats(null);
+        if (isBackendStartupError(err)) {
+          markBackendUnavailable(err);
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) {
@@ -79,15 +90,20 @@ export default function App() {
       });
 
     return () => controller.abort();
-  }, [retryCounter]);
+  }, [isReady, retryCounter, ensureReady, markBackendUnavailable]);
 
-  // Fetch suggestions when debounced prefix changes
+  // Fetch suggestions only when backend + Trie are ready and prefix is valid.
   useEffect(() => {
-    if (!effectiveDebouncedPrefix) {
+    if (!isReady || !effectiveDebouncedPrefix) {
       setSuggestionResult(null);
       setSearchError('');
       setSearchLoading(false);
       setActiveIndex(-1);
+      return undefined;
+    }
+
+    if (!isReadinessFresh()) {
+      ensureReady();
       return undefined;
     }
 
@@ -100,18 +116,16 @@ export default function App() {
     })
       .then((data) => {
         setSuggestionResult(data);
-        setBackendStatus('online');
-        setConnectionError('');
         setActiveIndex(-1);
       })
       .catch((err) => {
-        if (err.name === 'AbortError') return;
+        if (isRequestCanceled(err)) return;
         setSuggestionResult(null);
-        setSearchError(err.message || 'Failed to retrieve suggestions.');
-        if (err.code === 'NETWORK_ERROR') {
-          setBackendStatus('offline');
-          setConnectionError(err.message);
+        if (isBackendStartupError(err)) {
+          markBackendUnavailable(err);
+          return;
         }
+        setSearchError(getApiErrorMessage(err, { fallback: 'Failed to retrieve suggestions.' }));
       })
       .finally(() => {
         if (!controller.signal.aborted) {
@@ -120,11 +134,23 @@ export default function App() {
       });
 
     return () => controller.abort();
-  }, [effectiveDebouncedPrefix, retryCounter]);
+  }, [isReady, effectiveDebouncedPrefix, retryCounter, ensureReady, markBackendUnavailable]);
 
-  // Fetch Trie visualization subtree whenever prefix or depth changes
+  // Fetch Trie visualization subtree only when backend + Trie are ready.
   useEffect(() => {
+    if (!isReady) {
+      setTrieData(null);
+      setTrieError('');
+      setTrieLoading(false);
+      return undefined;
+    }
+
     if (validationError) {
+      return undefined;
+    }
+
+    if (!isReadinessFresh()) {
+      ensureReady();
       return undefined;
     }
 
@@ -137,16 +163,15 @@ export default function App() {
     })
       .then((data) => {
         setTrieData(data);
-        setBackendStatus('online');
-        setConnectionError('');
       })
       .catch((err) => {
-        if (err.name === 'AbortError') return;
-        setTrieError(err.message || 'Failed to retrieve Trie structure.');
-        if (err.code === 'NETWORK_ERROR') {
-          setBackendStatus('offline');
-          setConnectionError(err.message);
+        if (isRequestCanceled(err)) return;
+        setTrieData(null);
+        if (isBackendStartupError(err)) {
+          markBackendUnavailable(err);
+          return;
         }
+        setTrieError(getApiErrorMessage(err, { fallback: 'Failed to retrieve Trie structure.' }));
       })
       .finally(() => {
         if (!controller.signal.aborted) {
@@ -155,7 +180,7 @@ export default function App() {
       });
 
     return () => controller.abort();
-  }, [effectiveDebouncedPrefix, treeDepth, validationError, retryCounter]);
+  }, [isReady, effectiveDebouncedPrefix, treeDepth, validationError, retryCounter, ensureReady, markBackendUnavailable]);
 
   const handleInputChange = useCallback((value) => {
     setInputValue(value);
@@ -183,36 +208,34 @@ export default function App() {
     setRetryCounter((c) => c + 1);
   }, []);
 
-  const suggestions = (suggestionResult && suggestionResult.suggestions) || [];
-  const totalMatches = suggestionResult ? suggestionResult.totalMatches : 0;
-  const returnedCount = suggestionResult ? suggestionResult.returnedCount : 0;
-  const truncated = suggestionResult ? suggestionResult.truncated : false;
+  const suggestions = isReady && suggestionResult ? suggestionResult.suggestions || [] : [];
+  const totalMatches = isReady && suggestionResult ? suggestionResult.totalMatches : 0;
+  const returnedCount = isReady && suggestionResult ? suggestionResult.returnedCount : 0;
+  const truncated = isReady && suggestionResult ? suggestionResult.truncated : false;
   const normalizedPrefix = suggestionResult
     ? suggestionResult.normalizedPrefix
     : effectiveDebouncedPrefix.toLowerCase();
+
+  const searchDisabledMessage = isUnavailable
+    ? 'Word search is unavailable while the backend is offline.'
+    : 'Waiting for the server and Trie dataset to finish starting…';
+
+  const trieDisabledMessage = isUnavailable
+    ? 'Trie visualization is unavailable while the backend is offline.'
+    : 'Trie visualization will load once the server and word dataset are ready.';
 
   return (
     <div className="app-shell">
       <Header />
 
       <main className="main-container">
-        {backendStatus === 'offline' && connectionError && (
-          <div className="connection-banner" role="alert">
-            <div className="banner-copy">
-              <strong>Backend unavailable</strong>
-              <span>{connectionError}</span>
-            </div>
-            <button type="button" className="retry-btn" onClick={handleRetry}>
-              Retry
-            </button>
-          </div>
-        )}
+        <BackendStatusBanner />
 
         <StatsGrid
           stats={stats}
           statsLoading={statsLoading}
-          suggestionResult={suggestionResult}
-          hasQuery={Boolean(effectiveDebouncedPrefix)}
+          suggestionResult={isReady ? suggestionResult : null}
+          hasQuery={isReady && Boolean(effectiveDebouncedPrefix)}
         />
 
         <div className="workspace-grid">
@@ -228,10 +251,16 @@ export default function App() {
             returnedCount={returnedCount}
             truncated={truncated}
             normalizedPrefix={normalizedPrefix}
-            loading={searchLoading || (hasQuery && !validationError && trimmedInput !== debouncedPrefix)}
+            loading={
+              isReady &&
+              (searchLoading ||
+                (hasQuery && !validationError && trimmedInput !== debouncedPrefix))
+            }
             error={searchError}
             validationError={validationError}
             hasQuery={hasQuery}
+            disabled={!isReady}
+            disabledMessage={searchDisabledMessage}
             onRetry={handleRetry}
           />
 
@@ -240,6 +269,8 @@ export default function App() {
             loading={trieLoading}
             error={trieError}
             depth={treeDepth}
+            disabled={!isReady}
+            disabledMessage={trieDisabledMessage}
             onDepthChange={setTreeDepth}
             onSelectPrefix={handleSelectPrefix}
           />
