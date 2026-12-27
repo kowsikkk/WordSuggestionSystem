@@ -15,6 +15,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -36,7 +37,12 @@ public class ApiServer {
     private static final int MAX_CHILDREN_PER_NODE = 10;
 
     private static final String SERVICE_NAME = "WordSuggestionSystem";
-    private static final String DEPLOYED_FRONTEND_ORIGIN = "https://word-suggestion-system.vercel.app";
+    private static final String DEPLOYED_FRONTEND_ORIGIN = "https://word-trie-kk.vercel.app";
+    private static final List<String> DEFAULT_ALLOWED_ORIGINS = List.of(
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+            DEPLOYED_FRONTEND_ORIGIN
+    );
     private static final String DATASET_SOURCE = "Electronic Frontier Foundation (EFF) Large Wordlist + Original 13 Project Words";
     private static final String DATASET_LICENSE = "Creative Commons Attribution 4.0 International (CC BY 4.0)";
 
@@ -564,17 +570,17 @@ public class ApiServer {
     }
 
     static Set<String> resolveAllowedOrigins(String rawOrigins) {
-        Set<String> origins = new HashSet<>();
-        origins.add("http://localhost:3000");
-        origins.add("http://127.0.0.1:3000");
-        origins.add(DEPLOYED_FRONTEND_ORIGIN);
+        Set<String> origins = new LinkedHashSet<>(DEFAULT_ALLOWED_ORIGINS);
 
         if (rawOrigins != null && !rawOrigins.isBlank()) {
             String[] parts = rawOrigins.split(",");
             for (String part : parts) {
                 String trimmed = part.trim();
-                if (!trimmed.isEmpty() && !"*".equals(trimmed)) {
-                    origins.add(trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed);
+                while (trimmed.endsWith("/")) {
+                    trimmed = trimmed.substring(0, trimmed.length() - 1);
+                }
+                if (!trimmed.isEmpty() && !trimmed.contains("*")) {
+                    origins.add(trimmed);
                 }
             }
         }

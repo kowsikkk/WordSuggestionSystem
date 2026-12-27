@@ -87,7 +87,10 @@ public class BackendTestSuite {
             check("Production dataset has >= 5000 words (7781)", prod.getWordCount() == 7781, "got " + prod.getWordCount());
             check("Production cache deserializes cleanly", TrieManager.METHOD_DESERIALIZATION.equals(prod.getInitMethod()), "got " + prod.getInitMethod());
 
-            ApiServer api = new ApiServer(prod, Set.of("http://localhost:3000", "https://demo.vercel.app", "https://word-suggestion-system.vercel.app"));
+            String primaryVercelOrigin = "https://word-trie-kk.vercel.app";
+            String legacyVercelOrigin = "https://word-suggestion-system.vercel.app";
+            Set<String> resolvedOrigins = ApiServer.resolveAllowedOrigins("https://demo.vercel.app/, *, https://*.evil.example");
+            ApiServer api = new ApiServer(prod, resolvedOrigins);
             int testPort = 18089;
             HttpServer server = api.createServer(testPort);
             server.start();
@@ -97,13 +100,110 @@ public class BackendTestSuite {
                 String base = "http://127.0.0.1:" + testPort;
 
                 Set<String> defaultOrigins = ApiServer.resolveAllowedOrigins("*");
-                check("Default CORS includes deployed Vercel origin",
-                        defaultOrigins.contains("https://word-suggestion-system.vercel.app") && !defaultOrigins.contains("*"),
+                check("Default CORS allows new Vercel origin and localhost only without legacy or wildcard",
+                        defaultOrigins.contains(primaryVercelOrigin)
+                                && !defaultOrigins.contains(legacyVercelOrigin)
+                                && defaultOrigins.contains("http://localhost:3000")
+                                && defaultOrigins.contains("http://127.0.0.1:3000")
+                                && defaultOrigins.size() == 3
+                                && !defaultOrigins.contains("*"),
                         "origins=" + defaultOrigins);
+
+                Set<String> nullOrigins = ApiServer.resolveAllowedOrigins(null);
+                check("resolveAllowedOrigins(null) includes new Vercel origin and localhost only",
+                        nullOrigins.contains(primaryVercelOrigin)
+                                && !nullOrigins.contains(legacyVercelOrigin)
+                                && nullOrigins.contains("http://localhost:3000")
+                                && nullOrigins.contains("http://127.0.0.1:3000")
+                                && nullOrigins.size() == 3
+                                && !nullOrigins.contains("*"),
+                        "origins=" + nullOrigins);
+
+                check("resolveAllowedOrigins trims trailing slash and rejects wildcard patterns",
+                        resolvedOrigins.contains("https://demo.vercel.app")
+                                && !resolvedOrigins.contains("https://demo.vercel.app/")
+                                && !resolvedOrigins.contains(legacyVercelOrigin)
+                                && !resolvedOrigins.contains("*")
+                                && !resolvedOrigins.contains("https://*.evil.example"),
+                        "origins=" + resolvedOrigins);
+
+                String[] corsEndpoints = {
+                        "/health",
+                        "/health/ready",
+                        "/api/health",
+                        "/api/stats",
+                        "/api/suggestions?prefix=app",
+                        "/api/trie?prefix=app"
+                };
+                String[] trustedOrigins = {
+                        primaryVercelOrigin,
+                        "http://localhost:3000",
+                        "http://127.0.0.1:3000",
+                        "https://demo.vercel.app"
+                };
+                String[] untrustedOrigins = {
+                        legacyVercelOrigin,
+                        "https://evil.example",
+                        "https://word-trie-kk.vercel.app.evil.example",
+                        "https://other-preview.vercel.app"
+                };
+
+                for (String endpoint : corsEndpoints) {
+                    for (String origin : trustedOrigins) {
+                        HttpResponse<String> getResp = client.send(
+                                HttpRequest.newBuilder(URI.create(base + endpoint))
+                                        .header("Origin", origin)
+                                        .GET().build(),
+                                HttpResponse.BodyHandlers.ofString());
+                        check("GET " + endpoint + " allows " + origin,
+                                getResp.statusCode() == 200
+                                        && origin.equals(getResp.headers().firstValue("Access-Control-Allow-Origin").orElse(""))
+                                        && "Origin".equals(getResp.headers().firstValue("Vary").orElse(""))
+                                        && "GET, OPTIONS".equals(getResp.headers().firstValue("Access-Control-Allow-Methods").orElse("")),
+                                "status=" + getResp.statusCode() + ", acao=" + getResp.headers().firstValue("Access-Control-Allow-Origin"));
+
+                        HttpResponse<String> optResp = client.send(
+                                HttpRequest.newBuilder(URI.create(base + endpoint))
+                                        .method("OPTIONS", HttpRequest.BodyPublishers.noBody())
+                                        .header("Origin", origin)
+                                        .header("Access-Control-Request-Method", "GET")
+                                        .build(),
+                                HttpResponse.BodyHandlers.ofString());
+                        check("OPTIONS " + endpoint + " allows " + origin,
+                                optResp.statusCode() == 204
+                                        && origin.equals(optResp.headers().firstValue("Access-Control-Allow-Origin").orElse(""))
+                                        && "Origin".equals(optResp.headers().firstValue("Vary").orElse(""))
+                                        && "GET, OPTIONS".equals(optResp.headers().firstValue("Access-Control-Allow-Methods").orElse("")),
+                                "status=" + optResp.statusCode() + ", acao=" + optResp.headers().firstValue("Access-Control-Allow-Origin"));
+                    }
+
+                    for (String badOrigin : untrustedOrigins) {
+                        HttpResponse<String> badGet = client.send(
+                                HttpRequest.newBuilder(URI.create(base + endpoint))
+                                        .header("Origin", badOrigin)
+                                        .GET().build(),
+                                HttpResponse.BodyHandlers.ofString());
+                        check("GET " + endpoint + " blocks " + badOrigin,
+                                badGet.headers().firstValue("Access-Control-Allow-Origin").isEmpty(),
+                                "unexpected acao=" + badGet.headers().firstValue("Access-Control-Allow-Origin"));
+
+                        HttpResponse<String> badOpt = client.send(
+                                HttpRequest.newBuilder(URI.create(base + endpoint))
+                                        .method("OPTIONS", HttpRequest.BodyPublishers.noBody())
+                                        .header("Origin", badOrigin)
+                                        .header("Access-Control-Request-Method", "GET")
+                                        .build(),
+                                HttpResponse.BodyHandlers.ofString());
+                        check("OPTIONS " + endpoint + " blocks " + badOrigin,
+                                badOpt.statusCode() == 204
+                                        && badOpt.headers().firstValue("Access-Control-Allow-Origin").isEmpty(),
+                                "status=" + badOpt.statusCode() + ", unexpected acao=" + badOpt.headers().firstValue("Access-Control-Allow-Origin"));
+                    }
+                }
 
                 HttpResponse<String> liveness = client.send(
                         HttpRequest.newBuilder(URI.create(base + "/health"))
-                                .header("Origin", "https://word-suggestion-system.vercel.app")
+                                .header("Origin", primaryVercelOrigin)
                                 .GET().build(),
                         HttpResponse.BodyHandlers.ofString());
                 check("GET /health -> 200 UP",
@@ -111,10 +211,6 @@ public class BackendTestSuite {
                                 && liveness.body().contains("\"status\":\"UP\"")
                                 && liveness.body().contains("\"service\":\"WordSuggestionSystem\""),
                         "status=" + liveness.statusCode() + ", body=" + liveness.body());
-                check("CORS allows deployed Vercel origin on /health",
-                        "https://word-suggestion-system.vercel.app".equals(
-                                liveness.headers().firstValue("Access-Control-Allow-Origin").orElse("")),
-                        "header=" + liveness.headers().firstValue("Access-Control-Allow-Origin"));
 
                 HttpResponse<String> livenessBadPath = client.send(
                         HttpRequest.newBuilder(URI.create(base + "/health/unknown")).GET().build(),
@@ -123,7 +219,7 @@ public class BackendTestSuite {
 
                 HttpResponse<String> readiness = client.send(
                         HttpRequest.newBuilder(URI.create(base + "/health/ready"))
-                                .header("Origin", "https://word-suggestion-system.vercel.app")
+                                .header("Origin", primaryVercelOrigin)
                                 .GET().build(),
                         HttpResponse.BodyHandlers.ofString());
                 check("GET /health/ready -> 200 READY",
@@ -133,18 +229,6 @@ public class BackendTestSuite {
                                 && readiness.body().contains("\"wordCount\":7781"),
                         "status=" + readiness.statusCode() + ", body=" + readiness.body());
 
-                HttpResponse<String> readyPreflight = client.send(
-                        HttpRequest.newBuilder(URI.create(base + "/health/ready"))
-                                .method("OPTIONS", HttpRequest.BodyPublishers.noBody())
-                                .header("Origin", "https://word-suggestion-system.vercel.app")
-                                .build(),
-                        HttpResponse.BodyHandlers.ofString());
-                check("OPTIONS /health/ready deployed Vercel origin -> 204",
-                        readyPreflight.statusCode() == 204
-                                && "https://word-suggestion-system.vercel.app".equals(
-                                        readyPreflight.headers().firstValue("Access-Control-Allow-Origin").orElse("")),
-                        "status=" + readyPreflight.statusCode());
-
                 HttpResponse<String> health = client.send(
                         HttpRequest.newBuilder(URI.create(base + "/api/health"))
                                 .header("Origin", "http://localhost:3000")
@@ -152,16 +236,6 @@ public class BackendTestSuite {
                         HttpResponse.BodyHandlers.ofString());
                 check("GET /api/health -> 200", health.statusCode() == 200, "status=" + health.statusCode());
                 check("Health contains ok & wordCount", health.body().contains("\"status\":\"ok\"") && health.body().contains("7781"), health.body());
-                check("CORS allows localhost:3000", "http://localhost:3000".equals(health.headers().firstValue("Access-Control-Allow-Origin").orElse("")),
-                        "header=" + health.headers().firstValue("Access-Control-Allow-Origin"));
-
-                HttpResponse<String> evilCors = client.send(
-                        HttpRequest.newBuilder(URI.create(base + "/api/health"))
-                                .header("Origin", "https://evil.example")
-                                .GET().build(),
-                        HttpResponse.BodyHandlers.ofString());
-                check("CORS blocks untrusted origin", evilCors.headers().firstValue("Access-Control-Allow-Origin").isEmpty(),
-                        "unexpected header=" + evilCors.headers().firstValue("Access-Control-Allow-Origin"));
 
                 HttpResponse<String> stats = client.send(
                         HttpRequest.newBuilder(URI.create(base + "/api/stats")).GET().build(),
@@ -275,7 +349,7 @@ public class BackendTestSuite {
             }
 
             // 8. Unready server tests (verifies Trie must be initialized before search/stats/ready)
-            ApiServer unreadyApi = new ApiServer(null, Set.of("https://word-suggestion-system.vercel.app"));
+            ApiServer unreadyApi = new ApiServer(null, ApiServer.resolveAllowedOrigins(null));
             int unreadyPort = 18090;
             HttpServer unreadyServer = unreadyApi.createServer(unreadyPort);
             unreadyServer.start();
@@ -290,11 +364,17 @@ public class BackendTestSuite {
                         "status=" + live.statusCode() + ", body=" + live.body());
 
                 HttpResponse<String> notReady = client.send(
-                        HttpRequest.newBuilder(URI.create(base + "/health/ready")).GET().build(),
+                        HttpRequest.newBuilder(URI.create(base + "/health/ready"))
+                                .header("Origin", "https://word-trie-kk.vercel.app")
+                                .GET().build(),
                         HttpResponse.BodyHandlers.ofString());
                 check("Unready server /health/ready -> 503 NOT_READY",
                         notReady.statusCode() == 503 && notReady.body().contains("\"trie\":\"NOT_READY\""),
                         "status=" + notReady.statusCode() + ", body=" + notReady.body());
+                check("Unready server /health/ready preserves CORS for new Vercel origin",
+                        "https://word-trie-kk.vercel.app".equals(
+                                notReady.headers().firstValue("Access-Control-Allow-Origin").orElse("")),
+                        "acao=" + notReady.headers().firstValue("Access-Control-Allow-Origin"));
 
                 HttpResponse<String> apiHealthNotReady = client.send(
                         HttpRequest.newBuilder(URI.create(base + "/api/health")).GET().build(),
@@ -330,7 +410,7 @@ public class BackendTestSuite {
             // 9. Empty Trie readiness check
             TrieManager.LoadResult emptyResult = new TrieManager.LoadResult(
                     new Trie(), TrieManager.METHOD_CSV_BUILD, 1.0, 0, 1, "empty", realCsv, realDat, realDat);
-            ApiServer emptyApi = new ApiServer(emptyResult, Set.of("https://word-suggestion-system.vercel.app"));
+            ApiServer emptyApi = new ApiServer(emptyResult, ApiServer.resolveAllowedOrigins(null));
             int emptyPort = 18091;
             HttpServer emptyServer = emptyApi.createServer(emptyPort);
             emptyServer.start();

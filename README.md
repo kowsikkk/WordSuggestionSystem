@@ -5,6 +5,8 @@ A full-stack portfolio application demonstrating a **Core Java Trie (Prefix Tree
 The original Core Java console application ([`Main.java`](src/Main.java)) remains fully functional alongside the web application.
 
 - **Repository:** https://github.com/kowsikkk/WordSuggestionSystem
+- **Frontend (Vercel):** https://word-trie-kk.vercel.app
+- **Backend API (Render):** https://wordsuggestionsystem.onrender.com
 - **Hosting target:** Render Free (Java Docker backend) + Vercel Free (React CRA frontend) — **$0 total budget**
 
 ---
@@ -114,10 +116,13 @@ All original classes and method signatures were preserved:
 ## REST API Reference
 
 Base URL (local): `http://localhost:8080`
+Base URL (production): `https://wordsuggestionsystem.onrender.com`
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| `GET` | `/api/health` | Server health, status, uptime, word count, initialization method |
+| `GET` | `/health` | Lightweight liveness check (`status: "UP"`, service name, uptime) |
+| `GET` | `/health/ready` | Trie readiness check (`200 READY` once initialized, `503 NOT_READY` otherwise) |
+| `GET` | `/api/health` | Server health, status, readiness, uptime, word count, initialization method |
 | `GET` | `/api/stats` | Dataset size, Trie node count, init method, init time, SHA-256 checksum, limits, source/license |
 | `GET` | `/api/suggestions?prefix=app&limit=50` | Sorted prefix matches with exact `totalMatches`, limited `suggestions` (`1`–`100`), `truncated`, and actual execution time |
 | `GET` | `/api/trie?prefix=app&depth=3&maxNodes=45` | Traversed path from `root` plus bounded subtree (`depth`: `1`–`5`, `maxNodes`: `1`–`80`) for interactive visualization |
@@ -125,7 +130,7 @@ Base URL (local): `http://localhost:8080`
 **Validation & Security:**
 - `prefix` allows English letters only (`^[a-zA-Z]*$`), max `64` characters; invalid inputs return `400 Bad Request`.
 - Only `GET` and `OPTIONS` are accepted (`405 Method Not Allowed` otherwise).
-- Restricted CORS: allows `http://localhost:3000`, `http://127.0.0.1:3000`, and comma-separated origins in `ALLOWED_ORIGINS`. Wildcards (`*`) are ignored.
+- Restricted CORS: explicitly allows `http://localhost:3000`, `http://127.0.0.1:3000`, `https://word-trie-kk.vercel.app`, and any additional comma-separated origins in `ALLOWED_ORIGINS`. Wildcards (`*`) are ignored.
 - Never accepts or deserializes user-provided files.
 
 ---
@@ -150,7 +155,7 @@ java -cp out/production/WordSuggestionSystem ApiServer
 
 Optional environment variables:
 - `PORT` (default: `8080`)
-- `ALLOWED_ORIGINS` (comma-separated URLs, e.g., `https://your-app.vercel.app`)
+- `ALLOWED_ORIGINS` (optional comma-separated extra URLs in addition to the built-in localhost and production Vercel origins, e.g., `https://your-preview.vercel.app`)
 - `WORDS_CSV_PATH` (default: `src/words.csv`)
 - `TRIE_DATA_PATH` (default: `src/trie.dat`)
 - `PERSIST_TRIE` (`true` by default; set `false` for read-only containers)
@@ -197,10 +202,10 @@ java -cp "out/production/WordSuggestionSystem:out/tests" BackendTestSuite
 2. In [Render](https://render.com/), create a **New Web Service** connected to `kowsikkk/WordSuggestionSystem`.
 3. Select **Docker** as the environment (uses the root `Dockerfile`) and choose the **Free** instance plan.
 4. Set environment variables:
-   - `ALLOWED_ORIGINS`: your Vercel frontend URL (e.g., `https://word-suggestion-system.vercel.app`)
+   - `ALLOWED_ORIGINS`: `https://word-trie-kk.vercel.app` (also explicitly allowed by default alongside localhost origins; add any extra preview/custom origins here)
    - `PERSIST_TRIE`: `false` (no persistent disk required; trusted `words.csv`, `trie.dat`, and `trie.dat.sha256` are bundled inside the image)
 5. Render automatically supplies `PORT` and routes traffic to `0.0.0.0:$PORT`.
-6. Verify with `GET https://<your-render-url>/api/health`.
+6. Verify with `GET https://wordsuggestionsystem.onrender.com/api/health` (and `/health`, `/health/ready`).
 
 ### Frontend — Vercel Free (Create React App)
 
@@ -208,8 +213,8 @@ java -cp "out/production/WordSuggestionSystem:out/tests" BackendTestSuite
 2. Set **Root Directory** to `reactapp`.
 3. Select **Create React App** framework preset (`npm run build`, output directory `build`).
 4. Add environment variable:
-   - `REACT_APP_API_URL`: `https://<your-render-url>` (no trailing slash)
-5. Deploy. Once live, add the Vercel URL to `ALLOWED_ORIGINS` on Render and redeploy the backend.
+   - `REACT_APP_API_URL`: `https://wordsuggestionsystem.onrender.com` (no trailing slash)
+5. Deploy. Once live, add any new Vercel domain to `ALLOWED_ORIGINS` on Render and redeploy the backend.
 
 ---
 
